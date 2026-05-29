@@ -81,7 +81,13 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     settings = get_settings(context)
     session_store = get_session_store(context)
     chat_id = get_chat_id(update)
-    assert chat_id is not None
+    if chat_id is None:
+        logger.warning("Received /start with no chat_id. update_id=%s", update.update_id)
+        return
+
+    message = update.effective_message
+    if message is None:
+        return
 
     session = session_store.get_or_create_session(chat_id, settings.default_provider)
     text = (
@@ -92,7 +98,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "/use <provider> - 切换 provider\n"
         "/clear - 清空上下文"
     )
-    await update.effective_message.reply_text(text)
+    await message.reply_text(text)
 
 
 async def providers_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -102,7 +108,13 @@ async def providers_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     settings = get_settings(context)
     session_store = get_session_store(context)
     chat_id = get_chat_id(update)
-    assert chat_id is not None
+    if chat_id is None:
+        logger.warning("Received /providers with no chat_id. update_id=%s", update.update_id)
+        return
+
+    message = update.effective_message
+    if message is None:
+        return
 
     session = session_store.get_or_create_session(chat_id, settings.default_provider)
     lines = ["可用 providers:"]
@@ -110,7 +122,7 @@ async def providers_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         marker = " (当前)" if provider_name == session.current_provider else ""
         lines.append(f"- {provider_name}{marker}")
 
-    await update.effective_message.reply_text("\n".join(lines))
+    await message.reply_text("\n".join(lines))
 
 
 async def use_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -120,22 +132,28 @@ async def use_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     settings = get_settings(context)
     session_store = get_session_store(context)
     chat_id = get_chat_id(update)
-    assert chat_id is not None
+    if chat_id is None:
+        logger.warning("Received /use with no chat_id. update_id=%s", update.update_id)
+        return
+
+    message = update.effective_message
+    if message is None:
+        return
 
     if not context.args:
-        await update.effective_message.reply_text("用法: /use <provider>")
+        await message.reply_text("用法: /use <provider>")
         return
 
     provider_name = context.args[0].strip()
     if provider_name not in settings.providers:
-        await update.effective_message.reply_text(
+        await message.reply_text(
             f"未找到 provider: {provider_name}\n可用项: {', '.join(settings.provider_names)}"
         )
         return
 
     session_store.set_current_provider(chat_id, provider_name, settings.default_provider)
     logger.info("Chat provider switched. chat_id=%s provider=%s", chat_id, provider_name)
-    await update.effective_message.reply_text(f"已切换到 provider: {provider_name}")
+    await message.reply_text(f"已切换到 provider: {provider_name}")
 
 
 async def clear_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -145,11 +163,17 @@ async def clear_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     settings = get_settings(context)
     session_store = get_session_store(context)
     chat_id = get_chat_id(update)
-    assert chat_id is not None
+    if chat_id is None:
+        logger.warning("Received /clear with no chat_id. update_id=%s", update.update_id)
+        return
+
+    message = update.effective_message
+    if message is None:
+        return
 
     session_store.clear_messages(chat_id, settings.default_provider)
     logger.info("Chat context cleared. chat_id=%s", chat_id)
-    await update.effective_message.reply_text("当前 chat 的上下文已清空。")
+    await message.reply_text("当前 chat 的上下文已清空。")
 
 
 async def chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -168,7 +192,9 @@ async def chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     session_store = get_session_store(context)
     provider_client = get_provider_client(context)
     chat_id = get_chat_id(update)
-    assert chat_id is not None
+    if chat_id is None:
+        logger.warning("Received message with no chat_id. update_id=%s", update.update_id)
+        return
 
     session = session_store.get_or_create_session(chat_id, settings.default_provider)
     provider = settings.providers.get(session.current_provider)
@@ -200,11 +226,12 @@ async def chat_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     try:
         assistant_text = await provider_client.send_chat(provider, outbound_messages)
     except ProviderRequestError as exc:
-        logger.warning(
+        logger.error(
             "Provider request failed. chat_id=%s provider=%s reason=%s",
             chat_id,
             provider.name,
-            exc,
+            exc.user_message,
+            exc_info=True,
         )
         await message.reply_text(f"当前 provider 调用失败：{exc.user_message}")
         return
